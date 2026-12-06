@@ -91,17 +91,20 @@ def find_color_of_pixel(region=None):
     #we can only return one pixel's color here, so we take the x, y and add 1 to them
     region = (region[0], region[1], region[0]+1, region[1]+1)
     screenshot = device_action.screenshot(region_ltrb=region)
-    return screenshot[0]
+    # Return a plain Python list — screenshot[0] is a (1, C) row ndarray, and
+    # using that in boolean context raises "truth value of an array... ambiguous".
+    pix = np.asarray(screenshot).reshape(-1)[:3]
+    return [int(v) for v in pix]
   else:
     return -1
 
 def closest_color(color_dict, target_color):
   closest_name = None
   min_dist = float('inf')
-  target_color = np.array(target_color)
+  target_color = np.asarray(target_color, dtype=np.float64).reshape(-1)[:3]
   for name, col in color_dict.items():
-    col = np.array(col)
-    dist = np.linalg.norm(target_color - col)  # Euclidean distance
+    col = np.asarray(col, dtype=np.float64).reshape(-1)[:3]
+    dist = float(np.linalg.norm(target_color - col))  # Euclidean distance
     if dist < min_dist:
       min_dist = dist
       closest_name = name

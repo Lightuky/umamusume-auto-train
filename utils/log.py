@@ -183,6 +183,71 @@ def debug_window(screen, wait_timer=0, x=-1400, y=-100, save_name=None, show_on_
     cv2.imshow("image", screen)
     cv2.waitKey(wait_timer)
 
+def _fmt_gm_tree_slots(table):
+  """
+  Lobby fragment strip as a 2x4 grid (fill order L→R, top→bottom):
+    1 2
+    3 4
+    5 6
+    7 8
+  Realistic partial fills are always a prefix (e.g. 4 frags → first 4 slots only).
+  """
+  letters = []
+  counts = {"red": 0, "blue": 0, "yellow": 0}
+  for i in range(8):
+    slot = (table or [None] * 8)[i] if table and i < len(table) else None
+    color = None
+    if isinstance(slot, dict) and slot.get("filled"):
+      color = slot.get("color")
+    if color in counts:
+      letters.append(color[0].upper())
+      counts[color] += 1
+    else:
+      letters.append("·")
+  rows = [
+    f"{letters[0]} {letters[1]}",
+    f"{letters[2]} {letters[3]}",
+    f"{letters[4]} {letters[5]}",
+    f"{letters[6]} {letters[7]}",
+  ]
+  return (
+    rows,
+    f"R{counts['red']}/B{counts['blue']}/Y{counts['yellow']}",
+  )
+
+
+def _fmt_gm_facility_frag(frag):
+  """e.g. 'blue x2' or 'red' — None if no color detected."""
+  if not isinstance(frag, dict):
+    return None
+  color = frag.get("color")
+  if color not in ("red", "blue", "yellow"):
+    return None
+  text = color
+  if frag.get("double"):
+    text += " x2"
+  return text
+
+
+def _gm_frag_for_training(state, training_name, training_data=None):
+  frag = None
+  if isinstance(training_data, dict):
+    frag = training_data.get("gm_fragment")
+  if not isinstance(frag, dict):
+    gm = state.get("gm") or {}
+    frag = (gm.get("option_fragments") or {}).get(training_name)
+  return frag
+
+
+def _append_gm_frag_to_training_line(string_block, state, training_name, training_data=None):
+  frag_text = _fmt_gm_facility_frag(_gm_frag_for_training(state, training_name, training_data))
+  if not frag_text:
+    return string_block
+  if string_block.endswith("No elements found"):
+    return string_block.replace("No elements found", f"Frag {frag_text}")
+  return f"{string_block}, Frag {frag_text}"
+
+
 #This function is so fugly but I cannot be bothered to do a better logging for users
 def user_info_block(state, last_state, action):
   if action.func == "do_training":
@@ -219,12 +284,14 @@ def user_info_block(state, last_state, action):
         string_block = training_name.upper()[:3] + ": " + score_string + string_block
       else:
         string_block = training_name.upper()[:3] + ": "+ score_string + "No elements found"
+      string_block = _append_gm_frag_to_training_line(string_block, state, training_name, training_data)
       training_strings.append(string_block)
 
     for training_name, training_data in state["training_results"].items():
       if training_name not in action["available_trainings"]:
         if training_data["is_capped"]:
           string_block = f"{training_name.upper()[:3]}: Capped by config: {training_data['is_capped']}"
+          string_block = _append_gm_frag_to_training_line(string_block, state, training_name, training_data)
           training_strings.append(string_block)
         elif training_data["fail_rate_too_high"]:
           string_block = ""
@@ -244,17 +311,31 @@ def user_info_block(state, last_state, action):
             string_block = training_name.upper()[:3] + ": " + fail_rate_string + string_block
           else:
             string_block = training_name.upper()[:3] + ": " + fail_rate_string + "No elements found"
+          string_block = _append_gm_frag_to_training_line(string_block, state, training_name, training_data)
           training_strings.append(string_block)
 
     training_info = '\n         '.join(training_strings)
   else:
     training_info = "No info."
+  gm_info = ""
+  if state.get("gm"):
+    gm = state["gm"]
+    levels = gm.get("goddess_levels") or {}
+    tree_rows, tree_counts = _fmt_gm_tree_slots(gm.get("table"))
+    tree_block = "\n         ".join(tree_rows)
+    gm_info = (
+      f"\n       GM: pending={gm.get('wisdom_pending')} target={gm.get('target_color')} "
+      f"projected={gm.get('projected_color')} frags={gm.get('fragment_count')} "
+      f"levels=R{levels.get('red', 0)}/B{levels.get('blue', 0)}/Y{levels.get('yellow', 0)}"
+      f"\n       GM tree ({tree_counts}):\n         {tree_block}"
+    )
+
   #spaces in front of lines in this info block is important.
   info(f"User Info Block:\n\
        Year: {state['year']} / Turns left until goal: {state['turn']}\n\
        Mood: {state['current_mood']}, Energy: {state['energy_level']:.1f}/{state['max_energy']:.1f}\n\
        Current Stats: {state['current_stats']}\n\
-       Action: {action_info}\n\
+       Action: {action_info}{gm_info}\n\
        Available Training Info:\n\
          {training_info}")
 

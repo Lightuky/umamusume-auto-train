@@ -133,6 +133,7 @@ export type MinScoreStates = {
   most_support_cards: MinScoreStateKey,
   meta_training: MinScoreStateKey,
   most_stat_gain: MinScoreStateKey,
+  grandmasters_training: MinScoreStateKey,
 }
 
 export const minScoreStates: MinScoreStates = {
@@ -141,4 +142,5 @@ export const minScoreStates: MinScoreStates = {
   most_support_cards: createMinScoreStateKey(),
   meta_training: createMinScoreStateKey(),
   most_stat_gain: createMinScoreStateKey(),
+  grandmasters_training: createMinScoreStateKey(),
 }

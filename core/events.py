@@ -189,6 +189,51 @@ def select_event():
     resolve_happy_meek_event()
     return True
   # happy meek workaround end
+
+  # Grand Masters scenario-specific event shortcuts.
+  if constants.SCENARIO_NAME == "grandmasters":
+    def _name_sim(a, b):
+      if HAS_WEIGHTED_LEVENSHTEIN:
+        dist = lev(a, b, substitute_costs=SUB_COSTS, insert_costs=INS_COSTS, delete_costs=DEL_COSTS)
+        max_len = max(len(a), len(b)) or 1
+        return 1.0 - (dist / max_len)
+      return fuzz.token_sort_ratio(a, b) / 100
+
+    gm_frag_names = (
+      "A Change of Pace with the Goddesses",
+      "Change of Pace with the Goddesses",
+    )
+    for gm_name in gm_frag_names:
+      if _name_sim(gm_name, event_name) > 0.75:
+        from scenarios.gm_policy import next_target_color, enrich_gm_for_policy
+        from scenarios.gm_state import empty_gm_dict, gm_run_state
+        from scenarios.grandmasters import pick_ancestors_fragment_color
+        state = {"year": "Classic Year Early Jan", "turn": 5, "energy_level": 80, "gm": empty_gm_dict()}
+        enrich_gm_for_policy(state, gm_run_state)
+        target = next_target_color(state)
+        debug(f"GM Ancestors fragment choice, targeting {target}")
+        pick_ancestors_fragment_color(target)
+        return True
+
+    # End-run goddess skill pick: Those Who Ran Before — prefer Lv4+.
+    if _name_sim("Those Who Ran Before", event_name) > 0.7:
+      from scenarios.gm_state import gm_run_state
+      # Choice order assumed red/blue/yellow top→bottom; pick highest level >=4, else highest.
+      levels = {
+        "red": gm_run_state.bursts_by_color.get("red", 0),
+        "blue": gm_run_state.bursts_by_color.get("blue", 0),
+        "yellow": gm_run_state.bursts_by_color.get("yellow", 0),
+      }
+      order = ("red", "blue", "yellow")
+      preferred = [c for c in order if levels[c] >= 4] or list(order)
+      best = max(preferred, key=lambda c: levels[c])
+      choice_idx = order.index(best) + 1
+      debug(f"GM goddess skill pick: {best} (levels={levels}) -> choice {choice_idx}")
+      current_coords = list(event_choices_icon)
+      current_coords[1] += choice_vertical_gap * (choice_idx - 1)
+      device_action.click(target=tuple(current_coords), text=f"GM goddess pick {best}")
+      return True
+
   event = event_choice(event_name)
   chosen = event["chosen"]
   debug(f"Event Choice: {chosen}")

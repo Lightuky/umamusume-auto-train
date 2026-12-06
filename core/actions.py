@@ -2,14 +2,16 @@
 # Atomic game actions — lowest-level clicks.
 # These don’t decide *when*, only *how*.
 
+import os
+import re
+import pyautogui
+
 import utils.constants as constants
 import core.config as config
-import re
 from utils.tools import sleep, get_secs
 import utils.device_action_wrapper as device_action
 from utils.log import error, info, warning, debug
 from utils.screenshot import are_screenshots_same
-import pyautogui
 import core.bot as bot
 from utils.shared import CleanDefaultDict, get_race_type
 
@@ -83,6 +85,9 @@ event_templates = {
   "trainee_uma": "assets/ui/trainee_uma.png"
 }
 
+if os.path.isfile("assets/grandmasters/ancestors_event.png"):
+  event_templates["ancestors_event"] = "assets/grandmasters/ancestors_event.png"
+
 event_progress_templates = [
   "assets/ui/pal_progress_1.png",
   "assets/ui/pal_progress_2.png",
@@ -108,7 +113,13 @@ def do_recreation(options=None):
         debug(f"{name} not found")
 
     available_recreation = None
-    for name, box in matches.items():
+    # Prefer Ancestors dates in Grand Masters when the card is listed.
+    preferred_order = list(matches.keys())
+    if constants.SCENARIO_NAME == "grandmasters" and "ancestors_event" in matches:
+      preferred_order = ["ancestors_event"] + [n for n in preferred_order if n != "ancestors_event"]
+
+    for name in preferred_order:
+      box = matches[name]
       debug(f"{name}, {box}")
       x, y, w, h = box
       x = x + constants.GAME_WINDOW_BBOX[0]
@@ -121,6 +132,10 @@ def do_recreation(options=None):
       else:
         available_recreation = (x + w // 2, y + h // 2)
         debug(f"{name} is available for recreation.")
+        if constants.SCENARIO_NAME == "grandmasters" and name == "ancestors_event":
+          from scenarios.gm_state import gm_run_state
+          gm_run_state.dates_done = min(5, gm_run_state.dates_done + 1)
+          gm_run_state.first_ancestors_click = True
         break
       
     debug(f"Available recreation: {available_recreation}")  
@@ -164,6 +179,11 @@ def skip_turn(options=None):
   options["training_name"] = "wit"
   return do_training(options)
 
+def do_activate_wisdom(options=None):
+  from scenarios.grandmasters import activate_wisdom
+  return activate_wisdom(options)
+
+
 def do_rest(options=None):
   if config.NEVER_REST_ENERGY > 0 and options["energy_level"] > config.NEVER_REST_ENERGY:
     info(f"Wanted to rest when energy was above {config.NEVER_REST_ENERGY}, training wit instead.")
@@ -192,7 +212,21 @@ def click_race_buttons():
   sleep(0.5)
 
 def race_day(options=None):
-  if options["year"] == "Finale Underway":
+  if constants.SCENARIO_NAME == "grandmasters" and (
+    options.get("year") == "Finale Underway" or "Underway" in str(options.get("year", ""))
+  ):
+    # Global EN finale lobby: "Grand Masters Race!" (not URA race button).
+    if not device_action.locate_and_click(
+      "assets/grandmasters/gm_finals_race_btn.png",
+      min_search_time=get_secs(5),
+      region_ltrb=constants.SCREEN_BOTTOM_BBOX,
+    ):
+      device_action.locate_and_click(
+        "assets/buttons/race_day_btn.png",
+        min_search_time=get_secs(5),
+        region_ltrb=constants.SCREEN_BOTTOM_BBOX,
+      )
+  elif options["year"] == "Finale Underway":
     device_action.locate_and_click("assets/ura/ura_race_btn.png", min_search_time=get_secs(10), region_ltrb=constants.SCREEN_BOTTOM_BBOX)
   else:
     device_action.locate_and_click("assets/buttons/race_day_btn.png", min_search_time=get_secs(10), region_ltrb=constants.SCREEN_BOTTOM_BBOX)

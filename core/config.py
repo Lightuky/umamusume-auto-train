@@ -91,6 +91,13 @@ def reload_config():
     load_var('STOP_AT_TURNS', config["stop_at_turns"])
     load_var('MINIMUM_ACCEPTABLE_SCORES', config["minimum_acceptable_scores"])
     load_var('FUNCTION_FALLBACKS', config["function_fallbacks"])
+    # Grand Masters keys: optional so existing config.json keeps working.
+    load_var('GM_JUNIOR_RED_POLICY', config.get("gm_junior_red_policy", "late_dec_if_race_else_use"))
+    load_var('GM_MAX_HOLD_TURNS', config.get("gm_max_hold_turns", 2))
+    load_var('GM_TURNS_PER_WISDOM', config.get("gm_turns_per_wisdom", 6))
+    load_var('GM_YELLOW_CAP', config.get("gm_yellow_cap", 4))
+    load_var('GM_COLOR_WEIGHT', config.get("gm_color_weight", 3.0))
+    load_var('GM_CRITICAL_COLOR_WEIGHT', config.get("gm_critical_color_weight", 6.0))
     load_var('TRAINING_CHAINS', generate_training_chains())
 
   except KeyError as e:

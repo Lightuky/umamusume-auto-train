@@ -35,6 +35,16 @@ class Strategy:
 
     training_template = self.get_training_template(state)
 
+    # Grand Masters: decide wisdom before scoring trainings.
+    if constants.SCENARIO_NAME == "grandmasters":
+      from scenarios.gm_policy import decide_wisdom, enrich_gm_for_policy
+      from scenarios.gm_state import gm_run_state
+      enrich_gm_for_policy(state, gm_run_state)
+      wisdom = decide_wisdom(state)
+      action["gm_activate_wisdom"] = bool(wisdom.get("activate"))
+      action["gm_wisdom_reason"] = wisdom.get("reason")
+      debug(f"GM wisdom decision: {wisdom}")
+
     action = self.get_action(state, training_template, action)
 
     action["energy_level"] = state["energy_level"]
@@ -42,7 +52,11 @@ class Strategy:
 
     if action.available_actions:
       debug(f"Available actions: {action.available_actions}")
-      year_index = constants.TIMELINE.index(state["year"])
+      try:
+        year_index = constants.TIMELINE.index(state["year"])
+      except ValueError:
+        warning(f"Year label {state['year']!r} not in TIMELINE; treating as last slot.")
+        year_index = len(constants.TIMELINE) - 1
       end_index = len(constants.TIMELINE)
       turns_remaining = end_index - year_index
       target_stat_gap = {}
@@ -56,7 +70,14 @@ class Strategy:
         if action["training_function"] != "meta_training" and action["training_function"] != "most_stat_gain":
           action["available_trainings"].pop("spd", None)
       if state["energy_level"] < 50:
-        if state["date_event_available"]:
+        if constants.SCENARIO_NAME == "grandmasters":
+          from scenarios.gm_policy import ancestors_action
+          energy_act = ancestors_action(state)
+          if energy_act["action"] == "date":
+            action.available_actions.append("do_recreation")
+          elif energy_act["action"] == "rest":
+            action.available_actions.append("do_rest")
+        elif state["date_event_available"]:
           action.available_actions.append("do_recreation")
         else:
           action.available_actions.append("do_rest")
@@ -64,8 +85,12 @@ class Strategy:
       if action.func != "do_race":
         if "Early Jun" in state["year"] or "Late Jun" in state["year"]:
           if state["turn"] != "Race Day" and state["energy_level"] < config.REST_BEFORE_SUMMER_ENERGY:
-            action.func = "do_rest"
-            debug(f"Resting before summer: {state['energy_level']} < {config.REST_BEFORE_SUMMER_ENERGY}")
+            if constants.SCENARIO_NAME == "grandmasters" and state.get("date_event_available"):
+              action.func = "do_recreation"
+              debug(f"GM prefer date before summer: {state['energy_level']}")
+            else:
+              action.func = "do_rest"
+              debug(f"Resting before summer: {state['energy_level']} < {config.REST_BEFORE_SUMMER_ENERGY}")
             return action
 
       debug(f"Initial action choice: {action.func}")
@@ -261,8 +286,15 @@ class Strategy:
 
   def check_scheduled_races(self, state, action):
     date = state["year"]
+    if constants.SCENARIO_NAME == "grandmasters":
+      from scenarios.gm_calendar import normalize_year_label
+      date = normalize_year_label(date)
+      state["year"] = date
 
-    races_on_date = constants.RACES[date]
+    races_on_date = constants.RACES.get(date)
+    if races_on_date is None:
+      warning(f"No race list for year label {date!r}; skipping scheduled-race check.")
+      return action
 
     if not races_on_date:
       return action
@@ -387,7 +419,11 @@ class Strategy:
       # Rest if energy is very low
       elif ((current_energy < 50 and training_score <= min_score) or
         (current_energy < 50 and action["training_name"] == "wit")):
-        if state["date_event_available"]:
+        if constants.SCENARIO_NAME == "grandmasters":
+          from scenarios.gm_policy import ancestors_action
+          energy_act = ancestors_action(state)
+          action.func = "do_recreation" if energy_act["action"] == "date" else "do_rest"
+        elif state["date_event_available"]:
           action.func = "do_recreation"
         else:
           action.func = "do_rest"

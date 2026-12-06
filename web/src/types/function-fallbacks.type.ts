@@ -15,6 +15,7 @@ const FunctionFallbacksBase = z.object({
   most_support_cards: FunctionFallbackSchema(true, "action_queue"),
   meta_training: FunctionFallbackSchema(false, "action_queue"),
   most_stat_gain: FunctionFallbackSchema(false, "action_queue"),
+  grandmasters_training: FunctionFallbackSchema(true, "rainbow_training"),
 });
 
 export const FunctionFallbacksSchema = FunctionFallbacksBase.default(

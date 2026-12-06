@@ -11,6 +11,9 @@ from PIL import ImageGrab
 from core.actions import Action
 import utils.constants as constants
 from scenarios.unity import unity_cup_function
+from scenarios.grandmasters import handle_gm_lobby_popups, activate_wisdom
+from scenarios.gm_state import gm_run_state
+from scenarios import gm_policy
 from core.events import select_event
 from core.claw_machine import play_claw_machine
 from core.skill import buy_skill, init_skill_py
@@ -48,7 +51,72 @@ unity_templates = {
   "unity_banner_mid_screen": "assets/unity/unity_banner_mid_screen.png"
 }
 
+gm_templates = {
+  "close_btn": "assets/buttons/close_btn.png",
+  # Year-end / finals only — generic Race Day matches normal career goal races.
+  "gm_finals_race_btn": "assets/grandmasters/gm_finals_race_btn.png",
+  "gm_race_grow_up": "assets/grandmasters/gm_race_grow_up.png",
+  "gm_race_wbc": "assets/grandmasters/gm_race_wbc.png",
+  "gm_race_swbc": "assets/grandmasters/gm_race_swbc.png",
+  "wisdom_acquired_popup_name": "assets/grandmasters/whisdom_acquired_popup_name.png",
+  "insight_tree_wisdom_ready_btn": "assets/grandmasters/insight_tree_whisdom_ready_btn.png",
+}
+
 cached_unity_templates = device_action.cache_templates(unity_templates)
+cached_gm_templates = device_action.cache_templates({
+  k: v for k, v in gm_templates.items() if os.path.isfile(v)
+}) if any(os.path.isfile(v) for v in gm_templates.values()) else {}
+
+def _try_activate_gm_wisdom(state_obj, context="turn", force=False):
+  """
+  Activate Divine Wisdom when policy says so.
+  Race Day never reaches strategy.decide, so callers must invoke this explicitly.
+  Returns True if absorb succeeded.
+  """
+  if constants.SCENARIO_NAME != "grandmasters":
+    return False
+  gm = state_obj.get("gm") or {}
+  pending = gm.get("wisdom_pending")
+  if pending == "unknown":
+    projected = gm.get("projected_color")
+    pending = projected if projected in ("red", "blue", "yellow") else None
+  if not pending and not force:
+    return False
+
+  from scenarios.gm_policy import decide_wisdom, enrich_gm_for_policy
+  enrich_gm_for_policy(state_obj, gm_run_state)
+  if force:
+    # strategy.decide already set gm_activate_wisdom — still re-check pending.
+    should = bool(pending)
+    reason = "strategy_requested"
+  else:
+    wisdom = decide_wisdom(state_obj)
+    should = bool(wisdom.get("activate"))
+    reason = wisdom.get("reason")
+  if not should:
+    return False
+
+  pending = pending or (state_obj.get("gm") or {}).get("wisdom_pending")
+  info(f"GM wisdom activate before {context} ({pending}, {reason}).")
+  absorb_opts = {"gm_pending_color": pending}
+  absorb_result = activate_wisdom(absorb_opts)
+  if not absorb_result:
+    warning("GM wisdom activation failed; continuing without burst.")
+    return False
+
+  screen_levels = absorb_result if isinstance(absorb_result, dict) else None
+  if pending or screen_levels:
+    gm_run_state.record_activation(pending, state_obj.get("year", ""), screen_levels=screen_levels)
+  if pending == "blue":
+    gm_run_state.start_passion()
+  if state_obj.get("gm") is None:
+    state_obj["gm"] = {}
+  state_obj["gm"]["burst_active"] = pending
+  state_obj["gm"]["wisdom_pending"] = None
+  state_obj["gm"]["wisdom_button_visible"] = False
+  state_obj["gm"]["goddess_levels"] = gm_run_state.goddess_levels()
+  return True
+
 
 def detect_scenario():
   screenshot = device_action.screenshot()
@@ -82,6 +150,7 @@ def career_lobby(dry_run_turn=False):
   sleep(1)
   bot.PREFERRED_POSITION_SET = False
   constants.SCENARIO_NAME = ""
+  gm_run_state.reset()
   clear_aptitudes_cache()
   strategy = Strategy()
   init_adb()
@@ -191,6 +260,61 @@ def career_lobby(dry_run_turn=False):
           non_match_count = 0
           continue
 
+      if constants.SCENARIO_NAME == "grandmasters":
+        if handle_gm_lobby_popups():
+          non_match_count = 0
+          continue
+        # Recover if a prior GM race click-through stalled on the paddock screen.
+        if device_action.locate(
+          "assets/buttons/view_results.png",
+          min_search_time=get_secs(0.3),
+          region_ltrb=constants.SCREEN_BOTTOM_BBOX,
+        ):
+          from core.actions import start_race
+          info("GM paddock (View Results) detected — resuming normal race pipeline.")
+          start_race()
+          non_match_count = 0
+          continue
+        if cached_gm_templates:
+          gm_matches = device_action.match_cached_templates(cached_gm_templates, region_ltrb=constants.GAME_WINDOW_BBOX)
+          # Detect year-end / finals race banners BEFORE clicking — activate wisdom first
+          # (finale red burst must land before Grand Masters Race).
+          gm_race_key = None
+          for key in ("gm_finals_race_btn", "gm_race_grow_up", "gm_race_wbc", "gm_race_swbc"):
+            if gm_matches.get(key) and len(gm_matches.get(key)) > 0:
+              gm_race_key = key
+              break
+          if gm_race_key:
+            info(f"GM race banner detected ({gm_race_key}) — checking wisdom before entering.")
+            # Minimal state so finale policy can decide (red hold vs fire on finals).
+            pre = {
+              "year": "Finale Underway" if gm_race_key == "gm_finals_race_btn" else constants.SCENARIO_NAME,
+              "turn": "Race Day",
+              "gm_finals_race_available": gm_race_key == "gm_finals_race_btn",
+              "gm": {},
+            }
+            try:
+              from scenarios.grandmasters import collect_gm_state
+              # Prefer real year from last_state when available.
+              if last_state and last_state.get("year"):
+                pre["year"] = last_state["year"]
+              collect_gm_state(pre)
+              if gm_race_key == "gm_finals_race_btn":
+                pre["gm_finals_race_available"] = True
+                if pre.get("gm") is not None:
+                  pre["gm"]["calendar"] = pre.get("gm", {}).get("calendar") or {}
+              _try_activate_gm_wisdom(pre, context=f"before_{gm_race_key}")
+            except Exception as e:
+              warning(f"GM pre-race wisdom check failed: {e}")
+            click_match(gm_matches.get(gm_race_key))
+            from scenarios.grandmasters import grandmasters_race_function
+            grandmasters_race_function()
+            non_match_count = 0
+            continue
+          if click_match(gm_matches.get("close_btn")):
+            non_match_count = 0
+            continue
+
       if not matches.get("tazuna"):
         print(".", end="")
         non_match_count += 1
@@ -202,6 +326,12 @@ def career_lobby(dry_run_turn=False):
           scenario_name = detect_scenario()
           info(f"Scenario detected: {scenario_name}, if this is not correct, please report this.")
           constants.SCENARIO_NAME = scenario_name
+        if (
+          constants.SCENARIO_NAME == "grandmasters"
+          and not gm_run_state.levels_synced_from_tree
+        ):
+          from scenarios.grandmasters import sync_goddess_levels_from_tree
+          sync_goddess_levels_from_tree()
         non_match_count = 0
       device_action.flush_screenshot_cache()
       debug(f"Bot version: {VERSION}")
@@ -219,6 +349,29 @@ def career_lobby(dry_run_turn=False):
 
       action["scroll_to_top_wanted"] = False
       if state_obj["turn"] == "Race Day":
+        # Race Day skips strategy.decide — still fire GM wisdom first when policy says so
+        # (esp. Late Dec goal→GM race, and Finale Grand Masters Race red burst).
+        from scenarios.gm_calendar import is_finale
+        if constants.SCENARIO_NAME == "grandmasters" and is_finale(state_obj.get("year", "")):
+          state_obj["gm_finals_race_available"] = bool(
+            device_action.locate(
+              "assets/grandmasters/gm_finals_race_btn.png",
+              min_search_time=get_secs(0.4),
+              region_ltrb=constants.SCREEN_BOTTOM_BBOX,
+            )
+          )
+        _try_activate_gm_wisdom(state_obj, context="race_day")
+        # Finale: prefer dedicated GM finals pipeline after wisdom.
+        if (
+          constants.SCENARIO_NAME == "grandmasters"
+          and is_finale(state_obj.get("year", ""))
+          and state_obj.get("gm_finals_race_available")
+        ):
+          from scenarios.grandmasters import grandmasters_race_function
+          info("Finale Grand Masters Race — entering after wisdom check.")
+          grandmasters_race_function()
+          record_and_finalize_turn(state_obj, action)
+          continue
         action.func = "do_race"
         action["is_race_day"] = True
         action["year"] = state_obj["year"]
@@ -306,6 +459,24 @@ def career_lobby(dry_run_turn=False):
       debug(f"State: {state_obj}")
 
       action = strategy.decide(state_obj, action)
+
+      # Grand Masters two-pass: absorb wisdom, then rescan trainings under the burst.
+      if (
+        constants.SCENARIO_NAME == "grandmasters"
+        and isinstance(action, Action)
+        and action.options.get("gm_activate_wisdom")
+      ):
+        if _try_activate_gm_wisdom(state_obj, context="training", force=True):
+          state_obj = collect_training_state(state_obj, training_function_name)
+          if state_obj.get("gm"):
+            state_obj["gm"]["goddess_levels"] = gm_run_state.goddess_levels()
+          action = Action()
+          action = strategy.decide(state_obj, action)
+
+      if constants.SCENARIO_NAME == "grandmasters" and "Finale" in state_obj.get("year", ""):
+        gm_run_state.finale_turns_seen += 1
+      if constants.SCENARIO_NAME == "grandmasters":
+        gm_run_state.tick_passion()
 
       if isinstance(action, dict):
         error(f"Strategy returned an invalid action. Please report this line. Returned structure: {action}")

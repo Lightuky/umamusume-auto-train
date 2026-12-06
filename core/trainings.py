@@ -7,7 +7,7 @@ import utils.constants as constants
 
 # Training function names:
 # max_out_friendships, most_support_cards, most_stat_gain, rainbow_training, meta_training
-training_function_names = [ "rainbow_training", "max_out_friendships", "most_support_cards", "meta_training", "most_stat_gain"]
+training_function_names = [ "rainbow_training", "max_out_friendships", "most_support_cards", "meta_training", "most_stat_gain", "grandmasters_training"]
 
 def create_training_score_entry(training_name, training_data, score_tuple):
   """
@@ -40,6 +40,9 @@ def create_training_score_entry(training_name, training_data, score_tuple):
     entry["unity_extreme_spirit_explosions"] = training_data["unity_extreme_spirit_explosions"]
   elif constants.SCENARIO_NAME == "ura":
     entry["happy_meek_challenge"] = training_data["happy_meek_challenge"]
+  elif constants.SCENARIO_NAME == "grandmasters":
+    entry["gm_fragment"] = training_data.get("gm_fragment")
+    entry["ancestors"] = training_data.get("ancestors", 0)
 
   return entry
 
@@ -623,16 +626,33 @@ def rainbow_training_score(x):
 
 def add_scenario_gimmick_score(training_dict, score_tuple, state):
   score = 0
-  if constants.SCENARIO_NAME == "unity" or state["scenario_name"] == "unity":
+  scenario = constants.SCENARIO_NAME or state.get("scenario_name", "")
+  if scenario == "unity":
     score = unity_training_score(training_dict, state["year"].split()[0]) * config.SCENARIO_GIMMICK_WEIGHT
-  elif constants.SCENARIO_NAME == "ura" or state["scenario_name"] == "ura":
+  elif scenario == "ura":
     score = ura_training_score(training_dict, state["year"].split()[0]) * config.SCENARIO_GIMMICK_WEIGHT
-  elif constants.SCENARIO_NAME == "grandlive" or state["scenario_name"] == "grandlive":
+  elif scenario == "grandlive":
     score = grandlive_training_score(training_dict, state["year"].split()[0]) * config.SCENARIO_GIMMICK_WEIGHT
+  elif scenario == "grandmasters":
+    score = grandmasters_gimmick_score(training_dict, state) * config.SCENARIO_GIMMICK_WEIGHT
   debug(f"Scenario gimmick score: {score}")
 
   score_tuple = (score_tuple[0] + score, score_tuple[1])
   return score_tuple
+
+
+def grandmasters_gimmick_score(training_dict, state):
+  """Fragment/color component used as gimmick add-on for non-GM training functions."""
+  from scenarios.gm_policy import fragment_points, next_target_color
+  training_name, training_data = training_dict
+  gm = state.get("gm") or {}
+  target = gm.get("target_color") or next_target_color(state)
+  frag = training_data.get("gm_fragment") or (gm.get("option_fragments") or {}).get(training_name)
+  score = fragment_points(frag, gm, target)
+  if training_data.get("ancestors"):
+    score += 0.5
+  debug(f"Grand Masters gimmick score: {training_name} -> {score}")
+  return score
 
 def unity_training_score(x, year):
   training_name, training_data = x
@@ -707,3 +727,70 @@ def grandlive_training_score(x, year):
   score += training_data["light_hello"] * LIGHT_HELLO_TRAINING_MULT
   debug(f"Grand Live training score: {training_name} -> {score}")
   return score
+
+
+def grandmasters_training(state, training_template, action, use_fallback_function=None, minimum_acceptable_data=None):
+  """Lehan-point Grand Masters training scorer with color targeting."""
+  from scenarios.gm_policy import score_training, enrich_gm_for_policy
+  from scenarios.gm_state import gm_run_state
+
+  function_name = grandmasters_training.__name__
+  enrich_gm_for_policy(state, gm_run_state)
+  filtered_results = filter_safe_trainings(state, training_template, use_risk_taking=True, check_stat_caps=True)
+  if not filtered_results:
+    debug("No safe training found for grandmasters_training.")
+    return action
+
+  training_scores = {}
+  best_score = -1
+
+  def _calculate_score(x):
+    training_name, training_data = x
+    priority_index = get_priority_index(x)
+    pts = score_training(training_name, training_data, state)
+    # Soft priority bias so preferred stats still win close calls.
+    priority_effect = config.PRIORITY_EFFECTS_LIST[priority_index]
+    priority_weight = PRIORITY_WEIGHTS_LIST[config.PRIORITY_WEIGHT]
+    pts += priority_effect * priority_weight * 0.35
+    debug(f"Grand Masters training score: {training_name} -> {pts}")
+    return (pts, -priority_index)
+
+  for training_name, training_data in filtered_results.items():
+    score_tuple = _calculate_score((training_name, training_data))
+    training_scores[training_name] = create_training_score_entry(
+      training_name, training_data, score_tuple
+    )
+    if score_tuple[0] > best_score:
+      best_score = score_tuple[0]
+
+  if not minimum_acceptable_data:
+    if function_name in config.MINIMUM_ACCEPTABLE_SCORES and config.MINIMUM_ACCEPTABLE_SCORES[function_name]["use_user_defined_minimum_score"]:
+      minimum_acceptable_data = extract_min_data_from_config(function_name)
+    else:
+      minimum_acceptable_data = (
+        "spd",
+        CleanDefaultDict({
+          "failure": 0,
+          "total_supports": 1,
+          "total_hints": 0,
+          "friendship_levels": {"yellow": 1},
+          "total_friendship_levels": {"yellow": 1},
+          "gm_fragment": {"color": "blue", "type": "spd", "double": False},
+        }),
+      )
+
+  minimum_score = _calculate_score(minimum_acceptable_data)
+  if not action.options.get("min_scores"):
+    action["min_scores"] = CleanDefaultDict()
+  action["min_scores"]["grandmasters_training"] = minimum_score
+
+  if use_fallback_function is None:
+    use_fallback_function, fallback_method = get_function_fallback(function_name) if function_name in config.FUNCTION_FALLBACKS else (False, "action_queue")
+  if use_fallback_function and best_score < minimum_score[0]:
+    debug(f"GM score too low, falling back to {fallback_method}. {best_score} < {minimum_score[0]}")
+    if fallback_method and fallback_method != "action_queue":
+      return fallback_to_training(fallback_method, state, training_template, action)
+    return action
+
+  action = fill_trainings_for_action(action, training_scores)
+  return action

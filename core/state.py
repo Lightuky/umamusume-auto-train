@@ -69,6 +69,9 @@ def collect_main_state():
       filter_race_list(state_object)
       filter_race_schedule(state_object)
       device_action.locate_and_click("assets/buttons/close_btn.png", min_search_time=get_secs(1), region_ltrb=constants.SCREEN_BOTTOM_BBOX)
+  if constants.SCENARIO_NAME == "grandmasters":
+    from scenarios.grandmasters import collect_gm_state
+    collect_gm_state(state_object)
   debug(f"Main state collection done.")
   return state_object
 
@@ -121,12 +124,18 @@ def collect_training_state(state_object, training_function_name, check_stat_gain
       training_results[name].update(get_support_card_data())
       if constants.SCENARIO_NAME == "grandlive":
         training_results[name]["grandlive_tokens"] = training_tokens[name]
+      if constants.SCENARIO_NAME == "grandmasters":
+        from scenarios.grandmasters import read_option_fragment_for_training
+        training_results[name]["gm_fragment"] = read_option_fragment_for_training(name)
 
     debug(f"Training results: {training_results}")
     training_locked, training_results = filter_training_lock(training_results)
     device_action.locate_and_click("assets/buttons/back_btn.png", min_search_time=get_secs(1), region_ltrb=constants.SCREEN_BOTTOM_BBOX)
     state_object["training_results"] = training_results
     state_object["training_locked"] = training_locked
+    if constants.SCENARIO_NAME == "grandmasters":
+      from scenarios.grandmasters import collect_gm_state
+      collect_gm_state(state_object, training_results=training_results)
 
   debug(f"State object: {state_object}")
   return state_object
@@ -214,6 +223,8 @@ def get_support_card_data(threshold=0.8):
   count_result = CleanDefaultDict()
   if constants.SCENARIO_NAME == "unity":
     region_xywh = constants.UNITY_SUPPORT_CARD_ICON_REGION
+  elif constants.SCENARIO_NAME == "grandmasters":
+    region_xywh = constants.GM_SUPPORT_CARD_ICON_REGION
   else:
     region_xywh = constants.SUPPORT_CARD_ICON_REGION
   screenshot = device_action.screenshot(region_xywh=region_xywh)
@@ -256,6 +267,11 @@ def get_support_card_data(threshold=0.8):
           if 0 < dist_to_pal_icon and dist_to_pal_icon < 100:
             count_result["light_hello"] = 1
 
+    if constants.SCENARIO_NAME == "grandmasters" and key == "friend" and matches and len(matches) > 0:
+      from scenarios.grandmasters import read_ancestors_on_training
+      ancestors_count = read_ancestors_on_training(count_result, screenshot=screenshot, threshold=threshold)
+      if ancestors_count:
+        count_result["ancestors"] = ancestors_count
 
     for match in matches:
       # auto-created entries if not yet present
@@ -296,6 +312,10 @@ def get_training_data(year=None, check_stat_gains = False):
         if key in stat_gains2:
           stat_gains[key] += stat_gains2[key]
       results["stat_gains"] = stat_gains
+  elif constants.SCENARIO_NAME == "grandmasters":
+    results["failure"] = get_failure_chance(region_xywh=constants.GM_FAILURE_REGION)
+    if check_stat_gains:
+      results["stat_gains"] = get_stat_gains(year=year, region_xywh=constants.GM_STAT_GAINS_REGION, scale_factor=1.5)
   else:
     results["failure"] = get_failure_chance(region_xywh=constants.FAILURE_REGION)
     if check_stat_gains:
@@ -452,6 +472,8 @@ def get_turn():
     region_xywh = constants.UNITY_TURN_REGION
   elif constants.SCENARIO_NAME == "grandlive":
     region_xywh = constants.GRANDLIVE_TURN_REGION
+  elif constants.SCENARIO_NAME == "grandmasters":
+    region_xywh = constants.GM_TURN_REGION
   else:
     region_xywh = constants.TURN_REGION
 
@@ -474,6 +496,13 @@ def get_turn():
   elif constants.SCENARIO_NAME == "grandlive":
     #for now this does nothing so it just screenshots a wrong area.
     grandlive_turns = device_action.screenshot(region_xywh=constants.UNITY_RACE_TURNS_REGION)
+  elif constants.SCENARIO_NAME == "grandmasters":
+    race_turns = device_action.screenshot(region_xywh=constants.GM_RACE_TURNS_REGION)
+    race_turns = enhance_image_for_ocr(race_turns, resize_factor=4, binarize_threshold=None)
+    race_turns_text = extract_allowed_text(race_turns, allowlist="0123456789")
+    digits_only = re.sub(r"[^\d]", "", race_turns_text)
+    if digits_only:
+      debug(f"Grand Masters race turns text: {race_turns_text}")
 
   digits_only = re.sub(r"[^\d]", "", turn_text)
 
@@ -484,14 +513,18 @@ def get_turn():
 
 # Check year
 def get_current_year():
-  if constants.SCENARIO_NAME == "unity" or constants.SCENARIO_NAME == "grandlive":
-    region_xywh = constants.UNITY_YEAR_REGION
+  from scenarios.gm_calendar import normalize_year_label
+
+  if constants.SCENARIO_NAME in ("unity", "grandlive", "grandmasters"):
+    region_xywh = constants.GM_YEAR_REGION if constants.SCENARIO_NAME == "grandmasters" else constants.UNITY_YEAR_REGION
   else:
     region_xywh = constants.YEAR_REGION
+  text = ""
   for i in range(3):
     year = enhanced_screenshot(region_xywh)
     text = extract_text(year, allowlist=constants.OCR_DATE_RECOGNITION_SET)
     text = text.replace("Pre Debut", "Pre-Debut")
+    text = normalize_year_label(text) if constants.SCENARIO_NAME == "grandmasters" else text
     debug(f"Year text from main screen: {text}")
     if text in constants.TIMELINE:
       return text
@@ -504,6 +537,7 @@ def get_current_year():
     device_action.locate("assets/buttons/back_btn.png", min_search_time=get_secs(2), region_ltrb=constants.SCREEN_BOTTOM_BBOX)
     year_region = enhanced_screenshot(constants.RACE_LIST_YEAR_REGION)
     text = extract_text(year_region, allowlist=constants.OCR_DATE_RECOGNITION_SET)
+    text = normalize_year_label(text) if constants.SCENARIO_NAME == "grandmasters" else text
     debug(f"Year text from races screen: {text}")
     device_action.locate_and_click("assets/buttons/back_btn.png", min_search_time=get_secs(2), region_ltrb=constants.SCREEN_BOTTOM_BBOX)
     sleep(1)
@@ -512,8 +546,8 @@ def get_current_year():
 
 # Check criteria
 def get_criteria():
-  if constants.SCENARIO_NAME == "unity" or constants.SCENARIO_NAME == "grandlive":
-    region_xywh = constants.UNITY_CRITERIA_REGION
+  if constants.SCENARIO_NAME in ("unity", "grandlive", "grandmasters"):
+    region_xywh = constants.GM_CRITERIA_REGION if constants.SCENARIO_NAME == "grandmasters" else constants.UNITY_CRITERIA_REGION
   else:
     region_xywh = constants.CRITERIA_REGION
   img = enhanced_screenshot(region_xywh)
@@ -622,8 +656,8 @@ def get_aptitudes():
 
 def get_energy_level(threshold=0.85):
   # find where the right side of the bar is on screen
-  if constants.SCENARIO_NAME == "unity" or constants.SCENARIO_NAME == "grandlive":
-    region_xywh = constants.UNITY_ENERGY_REGION
+  if constants.SCENARIO_NAME in ("unity", "grandlive", "grandmasters"):
+    region_xywh = constants.GM_ENERGY_REGION if constants.SCENARIO_NAME == "grandmasters" else constants.UNITY_ENERGY_REGION
   else:
     region_xywh = constants.ENERGY_REGION
   screenshot = device_action.screenshot(region_xywh=region_xywh)

@@ -53,6 +53,7 @@ export const MinimumAcceptableScoresSchema = z.object({
   most_support_cards: MinimumAcceptableScoreSchema,
   meta_training: MinimumAcceptableScoreSchema,
   most_stat_gain: MinimumAcceptableScoreSchema,
+  grandmasters_training: MinimumAcceptableScoreSchema,
 });
 
 export type MinimumAcceptableScores = z.infer<typeof MinimumAcceptableScoresSchema>;

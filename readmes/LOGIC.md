@@ -272,8 +272,34 @@ Behavior:
   - calculate unity training score
   - multiply it by SCENARIO_GIMMICK_WEIGHT
   - add it to the existing score
+- if "ura": happy meek challenge score × SCENARIO_GIMMICK_WEIGHT
+- if "grandlive": token / light hello score × SCENARIO_GIMMICK_WEIGHT
+- if "grandmasters": fragment color ΔP / Ancestors gimmick score × SCENARIO_GIMMICK_WEIGHT
 
-No other scenarios modify scores here.
+---
+
+### grandmasters_training
+
+Purpose:
+- Guide-faithful Grand Masters scoring (Lehan point model).
+
+Main components:
+- bond layers and rainbows on supports
+- hints
+- +1.5 for wit
+- Ancestors card value (first click / passion / post-date)
+- failure rate as a multiplier
+- fragment color value via ΔP(target) with higher weight on slots 1 and 5
+
+Wisdom policy (see `scenarios/gm_policy.py`):
+- hold red for Late Dec Classic/Senior and Finale race turn
+- blue when ≥2 supports share a training
+- yellow on 0-rainbow turns (cap ~4/run)
+- prefer Ancestors dates over rest
+
+Config knobs:
+- `gm_junior_red_policy`, `gm_max_hold_turns`, `gm_turns_per_wisdom`
+- `gm_yellow_cap`, `gm_color_weight`, `gm_critical_color_weight`
 
 ---
 

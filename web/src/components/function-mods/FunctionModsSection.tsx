@@ -86,7 +86,7 @@ function handleFirstLoadSync() {
   }
 }
 
-const FUNCTION_NAMES = ["rainbow_training", "max_out_friendships", "most_support_cards", "meta_training", "most_stat_gain"] as const;
+const FUNCTION_NAMES = ["rainbow_training", "max_out_friendships", "most_support_cards", "meta_training", "most_stat_gain", "grandmasters_training"] as const;
 
 {/*I had something in mind when making these but then didn't use them, I'm leaving them in because they may be useful.*/}
 const FALLBACK_TOOLTIPS = {
@@ -94,14 +94,16 @@ const FALLBACK_TOOLTIPS = {
   "max_out_friendships": "",
   "most_support_cards": "",
   "meta_training": "",
-  "most_stat_gain": ""
+  "most_stat_gain": "",
+  "grandmasters_training": ""
 }
 const SCORE_TOOLTIPS = {
   "rainbow_training": "",
   "max_out_friendships": "",
   "most_support_cards": "",
   "meta_training": "",
-  "most_stat_gain": ""
+  "most_stat_gain": "",
+  "grandmasters_training": ""
 }
 
 type Props = {

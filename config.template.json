@@ -75,6 +75,12 @@
   ],
   "use_skip_claw_machine": false,
   "scenario_gimmick_weight": 1.0,
+  "gm_junior_red_policy": "late_dec_if_race_else_use",
+  "gm_max_hold_turns": 2,
+  "gm_turns_per_wisdom": 6,
+  "gm_yellow_cap": 4,
+  "gm_color_weight": 3.0,
+  "gm_critical_color_weight": 6.0,
   "race_schedule": [
     {
       "name": "Satsuki Sho",
@@ -218,6 +224,10 @@
     "most_stat_gain":{
       "fallback_enabled":false,
       "fallback_method":"action_queue"
+    },
+    "grandmasters_training":{
+      "fallback_enabled":true,
+      "fallback_method":"rainbow_training"
     }
   },
   "minimum_acceptable_scores":{
@@ -370,6 +380,36 @@
         "unity_trainings": 0,
         "unity_spirit_explosions": 0
       }
+    },
+    "grandmasters_training":{
+      "use_user_defined_minimum_score":false,
+      "use_static_score":false,
+      "user_defined_score":0,
+      "minimum_acceptable_training":{
+        "training_type": "spd",
+        "failure": 0,
+        "total_supports": 1,
+        "stat_gains": {
+          "spd": 40,
+          "sta":0,
+          "pwr": 23,
+          "guts":0,
+          "wit":0,
+          "sp": 11
+        },
+        "friendship_levels": {
+          "max": 0,
+          "gray": 0,
+          "blue": 1,
+          "yellow": 1,
+          "green": 0
+        },
+        "total_rainbow_friends": 1,
+        "total_friendship_increases": 1,
+        "unity_gauge_fills": 0,
+        "unity_trainings": 0,
+        "unity_spirit_explosions": 0
+      }
     }
   },
   "training_strategy": {
@@ -508,6 +548,27 @@
       },
       "meta_training_3": {
         "training_function": "meta_training",
+        "action_sequence_set": "set_1",
+        "risk_taking_set": "set_1",
+        "stat_weight_set": "set_1",
+        "target_stat_set": "set_3"
+      },
+      "grandmasters_training": {
+        "training_function": "grandmasters_training",
+        "action_sequence_set": "set_1",
+        "risk_taking_set": "set_1",
+        "stat_weight_set": "set_1",
+        "target_stat_set": "set_1"
+      },
+      "grandmasters_training_2": {
+        "training_function": "grandmasters_training",
+        "action_sequence_set": "set_1",
+        "risk_taking_set": "set_1",
+        "stat_weight_set": "set_1",
+        "target_stat_set": "set_2"
+      },
+      "grandmasters_training_3": {
+        "training_function": "grandmasters_training",
         "action_sequence_set": "set_1",
         "risk_taking_set": "set_1",
         "stat_weight_set": "set_1",

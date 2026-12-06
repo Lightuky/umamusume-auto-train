@@ -62,6 +62,86 @@ UNITY_TURN_REGION = convert_xyxy_to_xywh(UNITY_TURN_BBOX)
 GRANDLIVE_TURN_BBOX = add_tuple_elements(GAME_WINDOW_BBOX, (110, 58, -630, -975))
 GRANDLIVE_TURN_REGION = convert_xyxy_to_xywh(GRANDLIVE_TURN_BBOX)
 
+# Grand Masters initially mirrors Unity/Grand Live layout; recalibrate after capture pass.
+GM_TURN_BBOX = add_tuple_elements(GAME_WINDOW_BBOX, (110, 58, -630, -975))
+GM_TURN_REGION = convert_xyxy_to_xywh(GM_TURN_BBOX)
+
+GM_ENERGY_BBOX = add_tuple_elements(GAME_WINDOW_BBOX, (287, 120, -150, -920))
+GM_ENERGY_REGION = convert_xyxy_to_xywh(GM_ENERGY_BBOX)
+
+GM_YEAR_BBOX = add_tuple_elements(GAME_WINDOW_BBOX, (237, 35, -400, -1025))
+GM_YEAR_REGION = convert_xyxy_to_xywh(GM_YEAR_BBOX)
+
+GM_CRITERIA_BBOX = add_tuple_elements(GAME_WINDOW_BBOX, (290, 60, -190, -965))
+GM_CRITERIA_REGION = convert_xyxy_to_xywh(GM_CRITERIA_BBOX)
+
+GM_FAILURE_BBOX = add_tuple_elements(GAME_WINDOW_BBOX, (152, 780, -140, -265))
+GM_FAILURE_REGION = convert_xyxy_to_xywh(GM_FAILURE_BBOX)
+
+GM_STAT_GAINS_BBOX = add_tuple_elements(GAME_WINDOW_BBOX, (122, 673, -110, -378))
+GM_STAT_GAINS_REGION = convert_xyxy_to_xywh(GM_STAT_GAINS_BBOX)
+
+GM_SUPPORT_CARD_ICON_BBOX = add_tuple_elements(GAME_WINDOW_BBOX, (665, 130, 0, -380))
+GM_SUPPORT_CARD_ICON_REGION = convert_xyxy_to_xywh(GM_SUPPORT_CARD_ICON_BBOX)
+
+GM_RACE_TURNS_BBOX = add_tuple_elements(GAME_WINDOW_BBOX, (120, 114, -640, -947))
+GM_RACE_TURNS_REGION = convert_xyxy_to_xywh(GM_RACE_TURNS_BBOX)
+
+GM_WISDOM_BTN_BBOX = add_tuple_elements(GAME_WINDOW_BBOX, (620, 430, -20, -520))
+GM_WISDOM_BTN_REGION = convert_xyxy_to_xywh(GM_WISDOM_BTN_BBOX)
+
+# Absolute click / sample points (x shifted by adjust_constants_x_coords via _MOUSE_POS / _BBOX only).
+# Lobby Fragments panel: 2 cols x 4 rows, fill order left→right / top→bottom = slots 1..8.
+# Calibrated from assets/grandmasters/lobby_tree-half-full.png (811x1080 game-window dump).
+GM_FRAGMENT_TABLE_SLOT_POINTS = [
+  (GAME_WINDOW_BBOX[0] + 44, 360),  # 1
+  (GAME_WINDOW_BBOX[0] + 96, 360),  # 2
+  (GAME_WINDOW_BBOX[0] + 44, 411),  # 3
+  (GAME_WINDOW_BBOX[0] + 96, 411),  # 4
+  (GAME_WINDOW_BBOX[0] + 44, 462),  # 5
+  (GAME_WINDOW_BBOX[0] + 96, 462),  # 6
+  (GAME_WINDOW_BBOX[0] + 44, 513),  # 7
+  (GAME_WINDOW_BBOX[0] + 96, 513),  # 8
+]
+GM_FRAGMENT_SAMPLE_RADIUS = 14
+
+# Goddess levels on Insight Tree (not lobby). Status text under portraits L→R:
+# yellow (Byerley) | red (Darley) | blue (Godolphin).
+# Calibrated from assets/grandmasters/full_insight_tree_open_blue_lit.png
+# (blue = "Lvl 1", yellow/red = "Unobtained"). Coords are local to a
+# GAME_WINDOW_BBOX screenshot.
+GM_GODDESS_LEVELS_CALIBRATED = True
+GM_GODDESS_STATUS_REGIONS = {
+  "yellow": (170, 192, 120, 36),  # x, y, w, h
+  "red": (348, 192, 120, 36),
+  "blue": (528, 192, 120, 36),
+}
+# Back-compat aliases (old pip sampler disabled).
+GM_GODDESS_PIPS_CALIBRATED = False
+GM_GODDESS_PIP_POINTS = {"red": [], "blue": [], "yellow": []}
+GM_PIP_LIT_COLOR = [255, 220, 80]
+GM_PIP_UNLIT_COLOR = [90, 90, 90]
+
+# RGB samples from lobby fragment hex borders (ring sample; avoid white icon centers).
+GM_FRAGMENT_COLORS = {
+  "red": [249, 58, 74],
+  "blue": [59, 97, 247],
+  "yellow": [245, 176, 2],
+  "empty": [222, 223, 222],
+}
+
+GM_OPTION_FRAGMENT_OFFSETS = {
+  "spd": (-40, -70),
+  "sta": (-40, -70),
+  "pwr": (-40, -70),
+  "guts": (-40, -70),
+  "wit": (-40, -70),
+}
+
+GM_TARGET_LEVELS = {"Junior": 1, "Classic": 2, "Senior": 3}
+GM_WISDOM_BTN_CLICK_POS = (GAME_WINDOW_BBOX[0] + 700, 500)
+GM_WISDOM_BTN_COLOR_POINT = (GAME_WINDOW_BBOX[0] + 700, 500)
+
 UNITY_RACE_TURNS_BBOX = add_tuple_elements(GAME_WINDOW_BBOX, (120, 114, -640, -947))
 UNITY_RACE_TURNS_REGION = convert_xyxy_to_xywh(UNITY_RACE_TURNS_BBOX)
 

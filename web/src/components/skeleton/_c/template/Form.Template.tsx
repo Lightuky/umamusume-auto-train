@@ -23,6 +23,7 @@ const TRAINING_FUNCTION_LIST = [
   "most_support_cards",
   "most_stat_gain",
   "meta_training",
+  "grandmasters_training",
 ];
 
 export default function FormTemplate({ config, updateConfig }: Props) {
