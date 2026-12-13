@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import difflib
+
 import utils.constants as constants
 
 YEAR_INDEX = {"Junior": 0, "Classic": 1, "Senior": 2, "Finale": 3}
@@ -29,6 +31,10 @@ def normalize_year_label(year_label):
     compact = label.lower().replace(" ", "")
     if compact in lowered or lowered in compact:
       return label
+  # OCR month typos: "Late Ayg" → "Late Aug", "Jui" → "Jul", etc.
+  matches = difflib.get_close_matches(text, constants.TIMELINE, n=1, cutoff=0.82)
+  if matches:
+    return matches[0]
   return text
 
 
@@ -131,6 +137,9 @@ def finale_turn(state_or_run):
     return "final_race"
   if isinstance(turn, int) and turn == 0:
     return "final_race"
+  # Global EN GM Underway calendar digit is turns *remaining* (5 → first training turn).
+  if isinstance(turn, int) and 1 <= turn <= 5:
+    return min(6 - turn, 5)
   if seen > 0:
     return min(seen, 5)
   return 1

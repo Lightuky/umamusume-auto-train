@@ -323,10 +323,12 @@ def user_info_block(state, last_state, action):
     levels = gm.get("goddess_levels") or {}
     tree_rows, tree_counts = _fmt_gm_tree_slots(gm.get("table"))
     tree_block = "\n         ".join(tree_rows)
+    ancestors = gm.get("ancestors") or {}
     gm_info = (
       f"\n       GM: pending={gm.get('wisdom_pending')} target={gm.get('target_color')} "
       f"projected={gm.get('projected_color')} frags={gm.get('fragment_count')} "
-      f"levels=R{levels.get('red', 0)}/B{levels.get('blue', 0)}/Y{levels.get('yellow', 0)}"
+      f"levels=R{levels.get('red', 0)}/B{levels.get('blue', 0)}/Y{levels.get('yellow', 0)} "
+      f"burst={gm.get('burst_active')} dates={ancestors.get('dates_done', 0)}"
       f"\n       GM tree ({tree_counts}):\n         {tree_block}"
     )
 

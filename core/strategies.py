@@ -71,12 +71,16 @@ class Strategy:
           action["available_trainings"].pop("spd", None)
       if state["energy_level"] < 50:
         if constants.SCENARIO_NAME == "grandmasters":
-          from scenarios.gm_policy import ancestors_action
-          energy_act = ancestors_action(state)
-          if energy_act["action"] == "date":
-            action.available_actions.append("do_recreation")
-          elif energy_act["action"] == "rest":
-            action.available_actions.append("do_rest")
+          from scenarios.gm_policy import ancestors_action, should_skip_rest_for_red_wisdom
+          if should_skip_rest_for_red_wisdom(state):
+            action["gm_activate_wisdom"] = True
+            debug("GM skip rest: red wisdom restores energy")
+          else:
+            energy_act = ancestors_action(state)
+            if energy_act["action"] == "date":
+              action.available_actions.append("do_recreation")
+            elif energy_act["action"] == "rest":
+              action.available_actions.append("do_rest")
         elif state["date_event_available"]:
           action.available_actions.append("do_recreation")
         else:
@@ -85,6 +89,11 @@ class Strategy:
       if action.func != "do_race":
         if "Early Jun" in state["year"] or "Late Jun" in state["year"]:
           if state["turn"] != "Race Day" and state["energy_level"] < config.REST_BEFORE_SUMMER_ENERGY:
+            if constants.SCENARIO_NAME == "grandmasters":
+              from scenarios.gm_policy import should_skip_rest_for_red_wisdom
+              if should_skip_rest_for_red_wisdom(state):
+                action["gm_activate_wisdom"] = True
+                debug("GM skip pre-summer rest: red wisdom restores energy")
             if constants.SCENARIO_NAME == "grandmasters" and state.get("date_event_available"):
               action.func = "do_recreation"
               debug(f"GM prefer date before summer: {state['energy_level']}")
@@ -106,6 +115,17 @@ class Strategy:
           debug(f"Prioritizing recreation because we are close to targets and mood can be increased - total gap: {total_gap}")
         else:
           debug(f"Training needed - total gap: {total_gap}")
+
+      if (
+        constants.SCENARIO_NAME == "grandmasters"
+        and action.func in ("do_rest", "do_recreation")
+      ):
+        from scenarios.gm_policy import should_skip_rest_for_red_wisdom
+        if should_skip_rest_for_red_wisdom(state):
+          action["gm_activate_wisdom"] = True
+          if action.func == "do_rest":
+            action.func = "do_training"
+            debug("GM replaced rest with training; red wisdom restores energy")
 
       debug(f"Target stat gap: {target_stat_gap}")
       debug(f"Action function: {action.func}")
@@ -181,6 +201,14 @@ class Strategy:
           action.func = action.available_actions[0]
         debug(f"High energy fallback: {action.func}")
       elif current_energy < config.SKIP_TRAINING_ENERGY:
+        if constants.SCENARIO_NAME == "grandmasters":
+          from scenarios.gm_policy import should_skip_rest_for_red_wisdom
+          if should_skip_rest_for_red_wisdom(state):
+            action["gm_activate_wisdom"] = True
+            debug("Low energy: GM red wisdom instead of rest")
+            if not action.func:
+              action.func = "do_training" if "do_training" in action.available_actions else (action.available_actions[0] if action.available_actions else "do_training")
+            return action
         if state["date_event_available"]:
           action.func = "do_recreation"
           action.available_actions.append("do_recreation")
@@ -255,10 +283,13 @@ class Strategy:
   # Check only unscheduled races
   def check_race(self, state, action, grades: list[str] = None):
     date = state["year"]
+    if date not in constants.RACES:
+      from scenarios.gm_calendar import normalize_year_label
+      date = normalize_year_label(date)
+      state["year"] = date
+    races_on_date = constants.RACES.get(date) or []
     if grades is not None:
-      races_on_date = [r for r in constants.RACES[date] if r.get("grade") in grades]
-    else:
-      races_on_date = constants.RACES[date]
+      races_on_date = [r for r in races_on_date if r.get("grade") in grades]
 
     if not races_on_date:
       return action
@@ -406,7 +437,16 @@ class Strategy:
         debug(f"[ENERGY_MGMT] → RECREATION: Training score too low ({training_score}) and mood improvable")
       # Rest if energy is very low and it's Early Jun, Late Jun, or Early Jul
       elif current_energy < config.REST_BEFORE_SUMMER_ENERGY and "Junior" not in state["year"] and ("Early Jun" in state["year"] or "Late Jun" in state["year"]):
-        if state["date_event_available"]:
+        if constants.SCENARIO_NAME == "grandmasters":
+          from scenarios.gm_policy import should_skip_rest_for_red_wisdom
+          if should_skip_rest_for_red_wisdom(state):
+            action["gm_activate_wisdom"] = True
+            debug("[ENERGY_MGMT] → SKIP pre-summer rest: red wisdom restores energy")
+          elif state["date_event_available"]:
+            action.func = "do_recreation"
+          else:
+            action.func = "do_rest"
+        elif state["date_event_available"]:
           action.func = "do_recreation"
         else:
           action.func = "do_rest"
@@ -420,9 +460,13 @@ class Strategy:
       elif ((current_energy < 50 and training_score <= min_score) or
         (current_energy < 50 and action["training_name"] == "wit")):
         if constants.SCENARIO_NAME == "grandmasters":
-          from scenarios.gm_policy import ancestors_action
-          energy_act = ancestors_action(state)
-          action.func = "do_recreation" if energy_act["action"] == "date" else "do_rest"
+          from scenarios.gm_policy import ancestors_action, should_skip_rest_for_red_wisdom
+          if should_skip_rest_for_red_wisdom(state):
+            action["gm_activate_wisdom"] = True
+            debug("[ENERGY_MGMT] → SKIP REST: red wisdom restores energy")
+          else:
+            energy_act = ancestors_action(state)
+            action.func = "do_recreation" if energy_act["action"] == "date" else "do_rest"
         elif state["date_event_available"]:
           action.func = "do_recreation"
         else:
@@ -431,6 +475,12 @@ class Strategy:
       else:
         debug(f"[ENERGY_MGMT] → STICK WITH TRAINING: No compelling alternatives (wit effective energy: {wit_energy_value})")
     elif current_energy < config.SKIP_TRAINING_ENERGY:
+      if constants.SCENARIO_NAME == "grandmasters":
+        from scenarios.gm_policy import should_skip_rest_for_red_wisdom
+        if should_skip_rest_for_red_wisdom(state):
+          action["gm_activate_wisdom"] = True
+          debug("[ENERGY_MGMT] → SKIP REST failsafe: red wisdom restores energy")
+          return action
       if state["date_event_available"]:
         action.func = "do_recreation"
       else:

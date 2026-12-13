@@ -203,35 +203,42 @@ def select_event():
       "A Change of Pace with the Goddesses",
       "Change of Pace with the Goddesses",
     )
-    for gm_name in gm_frag_names:
-      if _name_sim(gm_name, event_name) > 0.75:
-        from scenarios.gm_policy import next_target_color, enrich_gm_for_policy
-        from scenarios.gm_state import empty_gm_dict, gm_run_state
-        from scenarios.grandmasters import pick_ancestors_fragment_color
-        state = {"year": "Classic Year Early Jan", "turn": 5, "energy_level": 80, "gm": empty_gm_dict()}
-        enrich_gm_for_policy(state, gm_run_state)
-        target = next_target_color(state)
-        debug(f"GM Ancestors fragment choice, targeting {target}")
-        pick_ancestors_fragment_color(target)
-        return True
+    frag_by_name = any(_name_sim(gm_name, event_name) > 0.75 for gm_name in gm_frag_names)
+    frag_event = False
+    if not frag_by_name:
+      frag_event = device_action.locate("assets/grandmasters/ancestors_fragment_choice_event.png")
+    if frag_by_name or frag_event:
+      from scenarios.gm_policy import next_target_color, enrich_gm_for_policy
+      from scenarios.gm_state import empty_gm_dict, gm_run_state
+      from scenarios.grandmasters import pick_ancestors_fragment_color
+      state = {"year": "Classic Year Early Jan", "turn": 5, "energy_level": 80, "gm": empty_gm_dict()}
+      enrich_gm_for_policy(state, gm_run_state)
+      target = next_target_color(state)
+      debug(f"GM Ancestors fragment choice, targeting {target}")
+      pick_ancestors_fragment_color(target)
+      return True
 
-    # End-run goddess skill pick: Those Who Ran Before — prefer Lv4+.
-    if _name_sim("Those Who Ran Before", event_name) > 0.7:
-      from scenarios.gm_state import gm_run_state
-      # Choice order assumed red/blue/yellow top→bottom; pick highest level >=4, else highest.
-      levels = {
-        "red": gm_run_state.bursts_by_color.get("red", 0),
-        "blue": gm_run_state.bursts_by_color.get("blue", 0),
-        "yellow": gm_run_state.bursts_by_color.get("yellow", 0),
-      }
-      order = ("red", "blue", "yellow")
-      preferred = [c for c in order if levels[c] >= 4] or list(order)
-      best = max(preferred, key=lambda c: levels[c])
-      choice_idx = order.index(best) + 1
+    # End-run goddess skill pick: Those Who Ran Before.
+    # Live UI order is Darley (red), Byerley (yellow), Godolphin (blue).
+    goddess_by_name = _name_sim("Those Who Ran Before", event_name) > 0.7
+    if goddess_by_name or device_action.locate("assets/grandmasters/gm_skill_goddess_choice.png"):
+      from scenarios.gm_state import gm_run_state, goddess_skill_choice_index, pick_goddess_skill_color
+      levels = gm_run_state.goddess_levels()
+      best = pick_goddess_skill_color(levels)
+      choice_idx = goddess_skill_choice_index(levels)
       debug(f"GM goddess skill pick: {best} (levels={levels}) -> choice {choice_idx}")
       current_coords = list(event_choices_icon)
       current_coords[1] += choice_vertical_gap * (choice_idx - 1)
       device_action.click(target=tuple(current_coords), text=f"GM goddess pick {best}")
+      return True
+
+    date4_by_name = _name_sim("From Goddesses to Students", event_name) > 0.75
+    if date4_by_name or device_action.locate("assets/grandmasters/ancestors_date4_choice_event.png"):
+      from scenarios.gm_state import gm_run_state
+      gm_run_state.dates_done = max(gm_run_state.dates_done, 4)
+      gm_run_state.save()
+      debug("GM Ancestors date-4 event detected; using top choice.")
+      device_action.click(target=event_choices_icon, text="GM Ancestors date 4")
       return True
 
   event = event_choice(event_name)

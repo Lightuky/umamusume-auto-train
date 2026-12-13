@@ -187,8 +187,16 @@ def match_template(template_path : str, screenshot : np.ndarray, threshold=0.85,
     if template.shape[2] == 4:
       template = cv2.cvtColor(template, cv2.COLOR_BGRA2BGR)
     template = cv2.cvtColor(template, cv2.COLOR_RGB2BGR)
+  if template is None:
+    warning(f"Template missing or unreadable: {template_path}")
+    return []
   if template_scaling != 1.0:
     template = cv2.resize(template, (int(template.shape[1] * template_scaling), int(template.shape[0] * template_scaling)))
+  th, tw = template.shape[:2]
+  sh, sw = screenshot.shape[:2]
+  if th > sh or tw > sw:
+    warning(f"Skip template {template_path}: {tw}x{th} larger than screenshot {sw}x{sh}")
+    return []
   if args.save_images:
     template_name = template_path.split("/")[-1].split(".")[0]
     debug_window(template, save_name=f"{template_name}_template")

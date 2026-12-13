@@ -26,6 +26,12 @@ export default function TrainingSection({ config, updateConfig }: Props) {
     rainbow_support_weight_addition,
     non_max_support_weight,
     scenario_gimmick_weight,
+    gm_junior_red_policy,
+    gm_max_hold_turns,
+    gm_turns_per_wisdom,
+    gm_yellow_cap,
+    gm_color_weight,
+    gm_critical_color_weight,
   } = config;
 
   const sensors = useSensors(useSensor(PointerSensor));
@@ -205,7 +211,69 @@ export default function TrainingSection({ config, updateConfig }: Props) {
               onChange={(e) =>
                 updateConfig("scenario_gimmick_weight", e.target.valueAsNumber)
               }
-            /><Tooltips>This increases the value of scenario gimmick. In unity scenario, this is the value of unity gauge fills and spirit explosions.</Tooltips>
+            /><Tooltips>This increases the value of scenario gimmick. In unity scenario, this is the value of unity gauge fills and spirit explosions. In Grand Masters, it scales fragment-color and Ancestors bonuses.</Tooltips>
+          </label>
+          <p className="font-semibold mt-2">Grand Masters</p>
+          <label className="uma-label">
+            Junior red policy
+            <Input
+              className="w-48"
+              type="text"
+              value={gm_junior_red_policy ?? "late_dec_if_race_else_use"}
+              onChange={(e) => updateConfig("gm_junior_red_policy", e.target.value)}
+            /><Tooltips>late_dec_if_race_else_use, hold_for_late_dec, or always_use_now</Tooltips>
+          </label>
+          <label className="uma-label">
+            Max hold turns
+            <Input
+              className="w-20"
+              type="number"
+              min={0}
+              value={gm_max_hold_turns}
+              onChange={(e) => updateConfig("gm_max_hold_turns", e.target.valueAsNumber)}
+            /><Tooltips>How long to hold a ready non-red wisdom waiting for a better training.</Tooltips>
+          </label>
+          <label className="uma-label">
+            Turns per wisdom
+            <Input
+              className="w-20"
+              type="number"
+              min={1}
+              value={gm_turns_per_wisdom}
+              onChange={(e) => updateConfig("gm_turns_per_wisdom", e.target.valueAsNumber)}
+            />
+          </label>
+          <label className="uma-label">
+            Yellow cap
+            <Input
+              className="w-20"
+              type="number"
+              min={0}
+              value={gm_yellow_cap}
+              onChange={(e) => updateConfig("gm_yellow_cap", e.target.valueAsNumber)}
+            />
+          </label>
+          <label className="uma-label">
+            Color weight
+            <Input
+              className="w-20"
+              type="number"
+              min={0}
+              step={0.5}
+              value={gm_color_weight}
+              onChange={(e) => updateConfig("gm_color_weight", e.target.valueAsNumber)}
+            />
+          </label>
+          <label className="uma-label">
+            Critical slot color weight
+            <Input
+              className="w-20"
+              type="number"
+              min={0}
+              step={0.5}
+              value={gm_critical_color_weight}
+              onChange={(e) => updateConfig("gm_critical_color_weight", e.target.valueAsNumber)}
+            /><Tooltips>Extra weight for fragment colors on Insight Tree slots 1 and 5.</Tooltips>
           </label>
 
 

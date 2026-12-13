@@ -77,17 +77,19 @@ def _try_activate_gm_wisdom(state_obj, context="turn", force=False):
     return False
   gm = state_obj.get("gm") or {}
   pending = gm.get("wisdom_pending")
+  visible = bool(gm.get("wisdom_button_visible") or gm_run_state.wisdom_ready_latched)
   if pending == "unknown":
     projected = gm.get("projected_color")
     pending = projected if projected in ("red", "blue", "yellow") else None
-  if not pending and not force:
+  if pending not in ("red", "blue", "yellow"):
+    pending = gm_run_state.last_wisdom_pending if gm_run_state.last_wisdom_pending in ("red", "blue", "yellow") else pending
+  if not pending and not visible and not force:
     return False
 
   from scenarios.gm_policy import decide_wisdom, enrich_gm_for_policy
   enrich_gm_for_policy(state_obj, gm_run_state)
   if force:
-    # strategy.decide already set gm_activate_wisdom — still re-check pending.
-    should = bool(pending)
+    should = bool(pending) or visible
     reason = "strategy_requested"
   else:
     wisdom = decide_wisdom(state_obj)
@@ -112,9 +114,11 @@ def _try_activate_gm_wisdom(state_obj, context="turn", force=False):
   if state_obj.get("gm") is None:
     state_obj["gm"] = {}
   state_obj["gm"]["burst_active"] = pending
+  gm_run_state.burst_active = pending
   state_obj["gm"]["wisdom_pending"] = None
   state_obj["gm"]["wisdom_button_visible"] = False
   state_obj["gm"]["goddess_levels"] = gm_run_state.goddess_levels()
+  gm_run_state.save(state_obj.get("year", ""))
   return True
 
 
@@ -461,22 +465,56 @@ def career_lobby(dry_run_turn=False):
       action = strategy.decide(state_obj, action)
 
       # Grand Masters two-pass: absorb wisdom, then rescan trainings under the burst.
-      if (
-        constants.SCENARIO_NAME == "grandmasters"
-        and isinstance(action, Action)
-        and action.options.get("gm_activate_wisdom")
-      ):
-        if _try_activate_gm_wisdom(state_obj, context="training", force=True):
-          state_obj = collect_training_state(state_obj, training_function_name)
-          if state_obj.get("gm"):
-            state_obj["gm"]["goddess_levels"] = gm_run_state.goddess_levels()
-          action = Action()
-          action = strategy.decide(state_obj, action)
+      if constants.SCENARIO_NAME == "grandmasters" and isinstance(action, Action):
+        gm_now = state_obj.get("gm") or {}
+        pending_now = gm_now.get("wisdom_pending")
+        ready_now = bool(
+          pending_now
+          or gm_now.get("wisdom_button_visible")
+          or gm_run_state.wisdom_ready_latched
+          or gm_run_state.just_acquired_wisdom
+        )
+        rest_with_red = action.func in ("do_rest", "do_recreation") and pending_now == "red"
+        force_absorb = bool(
+          action.options.get("gm_activate_wisdom")
+          or rest_with_red
+          or gm_run_state.just_acquired_wisdom
+        )
+        if ready_now or force_absorb:
+          absorbed = _try_activate_gm_wisdom(
+            state_obj, context="training", force=force_absorb
+          )
+          if absorbed:
+            from core.state import get_energy_level
+            sleep(0.6)
+            device_action.flush_screenshot_cache()
+            energy, max_energy = get_energy_level()
+            state_obj["energy_level"] = energy
+            state_obj["max_energy"] = max_energy
+            state_obj = collect_training_state(state_obj, training_function_name)
+            if state_obj.get("gm"):
+              state_obj["gm"]["goddess_levels"] = gm_run_state.goddess_levels()
+              state_obj["gm"]["burst_active"] = gm_run_state.burst_active
+            action = Action()
+            action = strategy.decide(state_obj, action)
+            if (
+              action.func == "do_rest"
+              and gm_run_state.burst_active == "red"
+              and state_obj.get("energy_level", 0) >= config.SKIP_TRAINING_ENERGY
+            ):
+              action.func = "do_training"
+              debug("GM cancelled rest after red burst energy restore.")
 
-      if constants.SCENARIO_NAME == "grandmasters" and "Finale" in state_obj.get("year", ""):
-        gm_run_state.finale_turns_seen += 1
       if constants.SCENARIO_NAME == "grandmasters":
+        from scenarios.gm_calendar import is_finale
+        if is_finale(state_obj.get("year", "")):
+          cal_turn = ((state_obj.get("gm") or {}).get("calendar") or {}).get("finale_turn")
+          if isinstance(cal_turn, int):
+            gm_run_state.finale_turns_seen = cal_turn
+          else:
+            gm_run_state.finale_turns_seen += 1
         gm_run_state.tick_passion()
+        gm_run_state.save(state_obj.get("year", ""))
 
       if isinstance(action, dict):
         error(f"Strategy returned an invalid action. Please report this line. Returned structure: {action}")

@@ -124,13 +124,44 @@ def _leeway_forces_activate(state, gm):
   return leeway <= 0
 
 
-def decide_wisdom(state):
+def _pending_color(state):
   gm = _gm(state)
   pending = gm.get("wisdom_pending")
-  if not pending or pending == "unknown":
-    # unknown = tree full but color unread; still allow absorb via projected/majority elsewhere
-    if pending == "unknown":
+  if pending in COLORS:
+    return pending
+  if pending == "unknown" or gm.get("wisdom_button_visible"):
+    projected = gm.get("projected_color")
+    if projected in COLORS:
+      return projected
+  return pending if pending in COLORS else None
+
+
+def should_skip_rest_for_red_wisdom(state):
+  """Darley (red) restores energy — never rest while that burst is ready or active."""
+  gm = _gm(state)
+  if gm.get("burst_active") == "red":
+    return True
+  if _pending_color(state) != "red":
+    return False
+  year_k = _year_key(state)
+  if year_k == "Finale" or (gm.get("calendar") or {}).get("is_finale"):
+    return False
+  return True
+
+
+def decide_wisdom(state):
+  from scenarios.gm_state import gm_run_state as _run_state
+
+  gm = _gm(state)
+  pending = _pending_color(state)
+  ready_latched = bool(gm.get("wisdom_button_visible") or getattr(_run_state, "wisdom_ready_latched", False))
+  if not pending:
+    if gm.get("wisdom_pending") == "unknown" or ready_latched:
       pending = gm.get("projected_color") if gm.get("projected_color") in COLORS else None
+      if pending not in COLORS:
+        pending = _run_state.last_wisdom_pending if _run_state.last_wisdom_pending in COLORS else None
+    if not pending and ready_latched:
+      pending = "unknown"
     if not pending:
       return {"activate": False, "reason": "no_pending"}
 
@@ -169,6 +200,18 @@ def decide_wisdom(state):
   if cal.get("is_late_dec") and state.get("turn") == "Race Day":
     return {"activate": True, "reason": f"late_dec_race_day_{pending}"}
 
+  # Just closed Wisdom Acquired: absorb this turn so the lobby is not left on Wisdom Ready.
+  if getattr(_run_state, "just_acquired_wisdom", False):
+    if pending == "red" and (cal.get("is_finale") or year_k == "Finale"):
+      pass
+    else:
+      return {"activate": True, "reason": "just_acquired"}
+
+  # Red (Darley) restores energy. If this turn would otherwise rest, fire it
+  # instead — including Junior hold-for-Late-Dec. Finale still holds for the race.
+  if pending == "red" and energy <= 50 and year_k != "Finale" and not cal.get("is_finale"):
+    return {"activate": True, "reason": "red_energy_instead_of_rest"}
+
   if pending == "red":
     if year_k in ("Classic", "Senior"):
       if cal.get("is_late_dec"):
@@ -192,6 +235,8 @@ def decide_wisdom(state):
     if junior_red == "hold_for_late_dec":
       if cal.get("is_late_dec"):
         return {"activate": True, "reason": "junior_late_dec_red"}
+      if energy <= 50:
+        return {"activate": True, "reason": "junior_red_energy"}
       return {"activate": False, "reason": "junior_hold_red"}
     # late_dec_if_race_else_use
     if cal.get("is_late_dec") and (state.get("turn") == "Race Day" or state.get("criteria")):
@@ -245,6 +290,9 @@ def ancestors_action(state):
 
   if energy >= 50:
     return {"action": "none", "reason": "energy_ok"}
+
+  if should_skip_rest_for_red_wisdom(state):
+    return {"action": "none", "reason": "red_wisdom_covers_energy"}
 
   if cal.get("is_summer"):
     if state.get("date_event_available") and ancestors.get("date_available"):

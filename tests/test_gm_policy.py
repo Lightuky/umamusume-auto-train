@@ -80,6 +80,48 @@ class TestGmPolicy(unittest.TestCase):
     decision = decide_wisdom(state)
     self.assertFalse(decision["activate"])
 
+  def test_just_acquired_wisdom_activates(self):
+    from scenarios.gm_state import gm_run_state
+    gm_run_state.just_acquired_wisdom = True
+    gm_run_state.wisdom_ready_latched = True
+    try:
+      state = base_state(gm={"wisdom_pending": "yellow", "wisdom_button_visible": True})
+      # Yellow would normally hold for rainbows — still absorb after the popup.
+      decision = decide_wisdom(state)
+      self.assertTrue(decision["activate"])
+      self.assertEqual(decision["reason"], "just_acquired")
+    finally:
+      gm_run_state.just_acquired_wisdom = False
+      gm_run_state.wisdom_ready_latched = False
+
+  def test_red_fires_instead_of_rest_when_energy_low(self):
+    from scenarios.gm_policy import should_skip_rest_for_red_wisdom
+    state = base_state(
+      year="Junior Year Late Oct",
+      energy_level=32,
+      gm={"wisdom_pending": "red"},
+    )
+    self.assertTrue(should_skip_rest_for_red_wisdom(state))
+    decision = decide_wisdom(state)
+    self.assertTrue(decision["activate"])
+    self.assertIn("energy", decision["reason"])
+
+  def test_junior_hold_red_still_fires_when_energy_low(self):
+    old = gm_policy._cfg
+    gm_policy._cfg = lambda name, default=None: (
+      "hold_for_late_dec" if name == "GM_JUNIOR_RED_POLICY" else old(name, default)
+    )
+    try:
+      state = base_state(
+        year="Junior Year Late Oct",
+        energy_level=28,
+        gm={"wisdom_pending": "red"},
+      )
+      decision = decide_wisdom(state)
+      self.assertTrue(decision["activate"])
+    finally:
+      gm_policy._cfg = old
+
   def test_blue_activates_on_multi_support(self):
     state = base_state(gm={"wisdom_pending": "blue"})
     decision = decide_wisdom(state)

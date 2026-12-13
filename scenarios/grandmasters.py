@@ -18,6 +18,7 @@ GM_TEMPLATES = {
   # Lobby insight tree (normal vs wisdom-ready). Filenames keep user's "whisdom" spelling.
   "insight_tree_btn": f"{ASSET_DIR}/insight_tree_btn.png",
   "insight_tree_wisdom_ready_btn": f"{ASSET_DIR}/insight_tree_whisdom_ready_btn.png",
+  "insight_tree_wisdom_ready_banner": f"{ASSET_DIR}/insight_tree_wisdom_ready_banner.png",
   # Wisdom Acquired popup (appears when the tree first fills).
   "wisdom_acquired_popup_name": f"{ASSET_DIR}/whisdom_acquired_popup_name.png",
   "wisdom_acquired_popup_confirm_btn": f"{ASSET_DIR}/whisdom_acquired_popup_confirm_btn.png",
@@ -366,8 +367,24 @@ def read_wisdom_pending(screenshot=None, table=None):
   if screenshot is None:
     screenshot = device_action.screenshot(region_ltrb=constants.GAME_WINDOW_BBOX)
 
-  ready = _match_found(_safe_match(GM_TEMPLATES["insight_tree_wisdom_ready_btn"], screenshot, threshold=0.75))
+  ready = _match_found(_safe_match(GM_TEMPLATES["insight_tree_wisdom_ready_btn"], screenshot, threshold=0.72))
+  if not ready:
+    ready = _match_found(_safe_match(GM_TEMPLATES["insight_tree_wisdom_ready_banner"], screenshot, threshold=0.7))
   popup = _match_found(_safe_match(GM_TEMPLATES["wisdom_acquired_popup_name"], screenshot, threshold=0.75))
+  if not ready:
+    try:
+      from core.ocr import extract_text
+      from utils.screenshot import enhanced_screenshot
+      banner = enhanced_screenshot(constants.SCREEN_BOTTOM_REGION)
+      banner_text = (extract_text(banner) or "").lower().replace("whisdom", "wisdom")
+      if "wisdom ready" in banner_text or "ready" in banner_text:
+        ready = True
+        debug(f"Wisdom Ready via OCR: {banner_text!r}")
+    except Exception:
+      pass
+  if not ready and gm_run_state.wisdom_ready_latched:
+    ready = True
+    debug("Wisdom Ready latched from acquired popup; treating as pending.")
   if not ready and not popup:
     return None, False
 
@@ -378,34 +395,93 @@ def read_wisdom_pending(screenshot=None, table=None):
   return projected if projected != "unknown" else "unknown", True
 
 
+def _scan_patch_for_fragment(patch):
+  """HSV-vote a screenshot patch for jewel color + x2 badge."""
+  result = {"color": None, "type": None, "double": False}
+  if patch is None or getattr(patch, "size", 0) == 0:
+    return result
+  h, w = patch.shape[:2]
+  votes = {"red": 0, "blue": 0, "yellow": 0}
+  step = 6
+  for y in range(2, h - 2, step):
+    for x in range(2, w - 2, step):
+      name = _classify_fragment_color(_as_rgb_list(patch[y, x]))
+      if name in votes:
+        votes[name] += 1
+  best = max(votes, key=votes.get)
+  if votes[best] >= 4:
+    result["color"] = best
+  if _match_found(_safe_match(GM_TEMPLATES["frag_x2_badge"], patch, 0.68)):
+    result["double"] = True
+  return result
+
+
 def read_option_fragment_for_training(training_name, screenshot=None):
   """
   Fragment preview near a training button.
   Color (R/B/Y) and x2 matter for policy; training-type icon is ignored.
   """
   result = {"color": None, "type": None, "double": False}
-  offsets = getattr(constants, "GM_OPTION_FRAGMENT_OFFSETS", {})
   mouse = constants.TRAINING_BUTTON_POSITIONS.get(training_name)
   if not mouse:
     return result
-  ox, oy = offsets.get(training_name, (-40, -70))
-  px, py = mouse[0] + ox, mouse[1] + oy
+  search = getattr(constants, "GM_OPTION_FRAGMENT_SEARCH", {"ox": -50, "oy": -130, "w": 100, "h": 140})
+  left = int(mouse[0] + search["ox"])
+  top = int(mouse[1] + search["oy"])
+  width, height = int(search["w"]), int(search["h"])
+  try:
+    crop = device_action.screenshot(region_xywh=(left, top, width, height))
+  except Exception:
+    crop = None
+  scanned = _scan_patch_for_fragment(crop)
+  if scanned.get("color"):
+    return scanned
 
-  # Prefer ring sample over a single center pixel (white icon cores mislead RGB).
+  # Fallback: ring-sample the old offset point.
+  offsets = getattr(constants, "GM_OPTION_FRAGMENT_OFFSETS", {})
+  ox, oy = offsets.get(training_name, (-40, -90))
+  px, py = mouse[0] + ox, mouse[1] + oy
   rgb = _sample_fragment_color(px, py)
   name = _classify_fragment_color(rgb)
   if name in ("red", "blue", "yellow"):
     result["color"] = name
-
-  # x2 badge only — type templates are colored jewels and don't help policy.
-  region_xywh = (px - 28, py - 28, 56, 56)
-  try:
-    crop = device_action.screenshot(region_xywh=region_xywh)
-  except Exception:
-    return result
-  if crop is not None and _match_found(_safe_match(GM_TEMPLATES["frag_x2_badge"], crop, threshold=0.7)):
-    result["double"] = True
+  result["double"] = bool(scanned.get("double"))
   return result
+
+
+def read_lobby_action_fragments(screenshot=None):
+  """Best-effort jewels on Rest / Recreation lobby buttons."""
+  out = {
+    "rest": {"color": None, "type": None, "double": False},
+    "recreation": {"color": None, "type": None, "double": False},
+  }
+  for action, path in (
+    ("rest", "assets/buttons/rest_btn.png"),
+    ("recreation", "assets/buttons/recreation_btn.png"),
+  ):
+    pos = device_action.locate(path, min_search_time=get_secs(0.2), region_ltrb=constants.SCREEN_BOTTOM_BBOX)
+    if not pos:
+      continue
+    left, top = int(pos[0] - 50), int(pos[1] - 90)
+    try:
+      crop = device_action.screenshot(region_xywh=(left, top, 100, 90))
+    except Exception:
+      continue
+    out[action] = _scan_patch_for_fragment(crop)
+  return out
+
+
+def read_burst_active(screenshot=None):
+  """Lobby 'Active Bonuses' tint / training Lv6 red ring."""
+  if screenshot is None:
+    screenshot = device_action.screenshot(region_ltrb=constants.GAME_WINDOW_BBOX)
+  for color in ("red", "blue", "yellow"):
+    path = GM_TEMPLATES.get(f"burst_active_{color}")
+    if path and _match_found(_safe_match(path, screenshot, 0.78)):
+      return color
+  if _match_found(_safe_match(GM_TEMPLATES["training_lv6_badge"], screenshot, 0.75)):
+    return "red"
+  return gm_run_state.burst_active
 
 
 def read_ancestors_on_training(support_data, screenshot=None, threshold=0.8):
@@ -481,6 +557,9 @@ def collect_gm_state(state_object, training_results=None):
         gm["wisdom_pending"] = pending
       else:
         gm["wisdom_pending"] = _resolve_pending_color(gm["projected_color"], gm["table"])
+      if gm["wisdom_pending"] not in ("red", "blue", "yellow") and gm_run_state.last_wisdom_pending:
+        gm["wisdom_pending"] = gm_run_state.last_wisdom_pending
+      gm_run_state.wisdom_ready_latched = True
     else:
       gm["wisdom_pending"] = None
     gm["wisdom_button_visible"] = visible
@@ -489,6 +568,8 @@ def collect_gm_state(state_object, training_results=None):
 
     step = "ancestors_passion"
     passion = read_ancestors_passion(screenshot)
+    if passion and gm_run_state.passion_turns_left <= 0:
+      gm_run_state.start_passion()
     gm["ancestors"]["passion"] = bool(passion) or gm_run_state.passion_turns_left > 0
     gm["ancestors"]["passion_turns_left_est"] = gm_run_state.passion_turns_left
     gm["ancestors"]["dates_done"] = gm_run_state.dates_done
@@ -506,17 +587,39 @@ def collect_gm_state(state_object, training_results=None):
         option_fragments[name] = frag
         if td.get("ancestors"):
           present_on.append(name)
+          gm_run_state.first_ancestors_click = True
+          # Bond color from that training's friend friendship bars.
+          levels = td.get("friendship_levels") or td.get("total_friendship_levels") or {}
+          for bond in ("max", "yellow", "green", "blue", "gray"):
+            if int(levels.get(bond, 0) or 0) > 0:
+              gm["ancestors"]["bond_level"] = bond
+              break
+      # Rest/recreation jewels are on the lobby, not the training screen.
+    lobby_frags = read_lobby_action_fragments(screenshot)
+    for key in ("rest", "recreation"):
+      scanned = lobby_frags.get(key)
+      if isinstance(scanned, dict) and scanned.get("color"):
+        option_fragments[key] = scanned
     gm["option_fragments"] = option_fragments
     gm["ancestors"]["present_on"] = present_on
+    gm["ancestors"]["first_clicked"] = gm_run_state.first_ancestors_click
+
+    step = "burst_active"
+    burst = read_burst_active(screenshot)
+    gm["burst_active"] = burst
+    if burst:
+      gm_run_state.burst_active = burst
 
     step = "enrich"
     gm_run_state.note_wisdom_pending(gm.get("wisdom_pending"))
     state_object["gm"] = gm
     gm_policy.enrich_gm_for_policy(state_object, gm_run_state)
+    gm_run_state.save(state_object.get("year", ""))
     debug(
       f"GM state: pending={gm.get('wisdom_pending')} levels={gm.get('goddess_levels')} "
       f"frags={gm.get('fragment_count')} projected={gm.get('projected_color')} "
-      f"target={gm.get('target_color')} calendar={gm.get('calendar')}"
+      f"target={gm.get('target_color')} burst={gm.get('burst_active')} "
+      f"calendar={gm.get('calendar')}"
     )
   except Exception as e:
     import traceback
@@ -543,11 +646,13 @@ def _open_insight_tree(prefer_confirm_popup=True):
       return True
 
   # Lobby path: "Wisdom Ready" Insight Tree button.
-  if device_action.locate_and_click(
-    GM_TEMPLATES["insight_tree_wisdom_ready_btn"], min_search_time=get_secs(1)
-  ) if _asset_exists(GM_TEMPLATES["insight_tree_wisdom_ready_btn"]) else False:
-    sleep(0.75)
-    return True
+  for ready_path in (
+    GM_TEMPLATES["insight_tree_wisdom_ready_banner"],
+    GM_TEMPLATES["insight_tree_wisdom_ready_btn"],
+  ):
+    if _asset_exists(ready_path) and device_action.locate_and_click(ready_path, min_search_time=get_secs(0.8)):
+      sleep(0.75)
+      return True
 
   # Fallback: normal Insight Tree button.
   if device_action.locate_and_click(
@@ -588,9 +693,12 @@ def sync_goddess_levels_from_tree(force=False):
       break
     sleep(0.35)
 
-  if screen_levels is not None and _tree_goddess_ui_visible(
-    device_action.screenshot(region_ltrb=constants.GAME_WINDOW_BBOX)
-  ):
+  tree_shot = device_action.screenshot(region_ltrb=constants.GAME_WINDOW_BBOX)
+  absorb_ready = _match_found(_safe_match(GM_TEMPLATES["insight_tree_absorb_btn_active"], tree_shot, 0.75))
+  if absorb_ready:
+    gm_run_state.wisdom_ready_latched = True
+    info("Insight Tree has Absorb ready — leaving it for wisdom activation (not closing as a no-op).")
+  if screen_levels is not None and _tree_goddess_ui_visible(tree_shot):
     gm_run_state.sync_goddess_levels(screen_levels)
     gm_run_state.levels_synced_from_tree = True
     info(
@@ -826,7 +934,8 @@ def handle_gm_lobby_popups():
   # Wisdom Acquired popup: dismiss with Close so lobby shows Wisdom Ready button.
   # Absorb is decided later by policy via activate_wisdom() (opens tree then Absorb).
   if _match_found(_safe_match(GM_TEMPLATES["wisdom_acquired_popup_name"], screenshot, 0.75)):
-    info("Wisdom Acquired popup detected — closing to lobby (hold/absorb decided next).")
+    info("Wisdom Acquired popup detected — closing to lobby (absorb this turn).")
+    gm_run_state.mark_wisdom_acquired()
     if device_action.locate_and_click(
       GM_TEMPLATES["wisdom_acquired_popup_close_btn"], min_search_time=get_secs(1)
     ):

@@ -60,3 +60,8 @@ Global EN notes (from live capture):
 Use `python -m devtools.gm_capture` during a live run, or drop full lobby/training screenshots into `devtools/gm_captures/`.
 Needed to tune: energy, turn, year, criteria, failure, stat gains, support icons, fragment strip, option fragment offsets.
 - [x] `lobby_dump.png` present in this folder
+- [x] Facility jewels: HSV scan of region above each training button (`GM_OPTION_FRAGMENT_SEARCH`)
+- [x] Mid-career relaunch: `logs/gm_run_state.json` (levels, dates, passion, finale turn)
+- [x] Finale clock: GM Underway turn digit = turns remaining (5 → training turn 1)
+- [x] Burst: `burst_active_*.png` + `training_lv6_badge.png`
+- [x] End-run skill pick order: Darley (red), Byerley (yellow), Godolphin (blue)

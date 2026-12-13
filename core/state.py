@@ -51,6 +51,11 @@ def collect_main_state():
   #find a better way to do this
   if device_action.locate("assets/ui/recreation_with.png"):
     state_object["date_event_available"] = True
+  elif constants.SCENARIO_NAME == "grandmasters" and (
+    device_action.locate("assets/grandmasters/ancestors_event.png")
+    or device_action.locate("assets/grandmasters/ancestors_date_btn.png")
+  ):
+    state_object["date_event_available"] = True
   else:
     state_object["date_event_available"] = False
 
@@ -70,7 +75,17 @@ def collect_main_state():
       filter_race_schedule(state_object)
       device_action.locate_and_click("assets/buttons/close_btn.png", min_search_time=get_secs(1), region_ltrb=constants.SCREEN_BOTTOM_BBOX)
   if constants.SCENARIO_NAME == "grandmasters":
+    from scenarios.gm_state import gm_run_state
     from scenarios.grandmasters import collect_gm_state
+    if not gm_run_state.loaded_from_disk:
+      if gm_run_state.load_if_compatible(state_object.get("year", "")):
+        info(
+          f"Restored GM run state from disk: levels="
+          f"R{gm_run_state.bursts_by_color.get('red', 0)}/"
+          f"B{gm_run_state.bursts_by_color.get('blue', 0)}/"
+          f"Y{gm_run_state.bursts_by_color.get('yellow', 0)} "
+          f"dates={gm_run_state.dates_done} year={gm_run_state.saved_year}"
+        )
     collect_gm_state(state_object)
   debug(f"Main state collection done.")
   return state_object
@@ -468,6 +483,10 @@ def get_turn():
     return "Race Day"
   elif device_action.locate("assets/ura/ura_race_btn.png", region_ltrb=constants.SCREEN_BOTTOM_BBOX):
     return "Race Day"
+  elif constants.SCENARIO_NAME == "grandmasters" and device_action.locate(
+    "assets/grandmasters/gm_finals_race_btn.png", region_ltrb=constants.SCREEN_BOTTOM_BBOX
+  ):
+    return "Race Day"
   if constants.SCENARIO_NAME == "unity":
     region_xywh = constants.UNITY_TURN_REGION
   elif constants.SCENARIO_NAME == "grandlive":
@@ -524,7 +543,7 @@ def get_current_year():
     year = enhanced_screenshot(region_xywh)
     text = extract_text(year, allowlist=constants.OCR_DATE_RECOGNITION_SET)
     text = text.replace("Pre Debut", "Pre-Debut")
-    text = normalize_year_label(text) if constants.SCENARIO_NAME == "grandmasters" else text
+    text = normalize_year_label(text)
     debug(f"Year text from main screen: {text}")
     if text in constants.TIMELINE:
       return text
@@ -537,7 +556,7 @@ def get_current_year():
     device_action.locate("assets/buttons/back_btn.png", min_search_time=get_secs(2), region_ltrb=constants.SCREEN_BOTTOM_BBOX)
     year_region = enhanced_screenshot(constants.RACE_LIST_YEAR_REGION)
     text = extract_text(year_region, allowlist=constants.OCR_DATE_RECOGNITION_SET)
-    text = normalize_year_label(text) if constants.SCENARIO_NAME == "grandmasters" else text
+    text = normalize_year_label(text)
     debug(f"Year text from races screen: {text}")
     device_action.locate_and_click("assets/buttons/back_btn.png", min_search_time=get_secs(2), region_ltrb=constants.SCREEN_BOTTOM_BBOX)
     sleep(1)

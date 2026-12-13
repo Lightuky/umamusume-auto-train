@@ -131,12 +131,14 @@ GM_FRAGMENT_COLORS = {
 }
 
 GM_OPTION_FRAGMENT_OFFSETS = {
-  "spd": (-40, -70),
-  "sta": (-40, -70),
-  "pwr": (-40, -70),
-  "guts": (-40, -70),
-  "wit": (-40, -70),
+  "spd": (-40, -90),
+  "sta": (-40, -90),
+  "pwr": (-40, -90),
+  "guts": (-40, -90),
+  "wit": (-40, -90),
 }
+# Region above each training button (local to button center) to HSV-scan jewels.
+GM_OPTION_FRAGMENT_SEARCH = {"ox": -50, "oy": -130, "w": 100, "h": 140}
 
 GM_TARGET_LEVELS = {"Junior": 1, "Classic": 2, "Senior": 3}
 GM_WISDOM_BTN_CLICK_POS = (GAME_WINDOW_BBOX[0] + 700, 500)
